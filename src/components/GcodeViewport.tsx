@@ -325,6 +325,12 @@ export function GcodeViewport({ model, settings }: GcodeViewportProps) {
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.08;
+    controls.screenSpacePanning = true;
+    controls.mouseButtons = {
+      LEFT: THREE.MOUSE.ROTATE,
+      MIDDLE: THREE.MOUSE.PAN,
+      RIGHT: THREE.MOUSE.PAN,
+    };
     controls.maxDistance = 2200;
     controls.minDistance = 8;
     controls.target.set(0, 22, 0);

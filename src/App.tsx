@@ -265,7 +265,7 @@ export default function App() {
                 <UploadCloud size={44} strokeWidth={1.6} />
                 <h2>拖入切片文件开始模拟</h2>
                 <p>直接支持 Bambu Studio 的 .gcode.3mf 及标准 .gcode 文件</p>
-                <span className="empty-hint">纯浏览器本地解析 · 左键旋转 · 右键平移 · 滚轮缩放</span>
+                <span className="empty-hint">纯浏览器本地解析 · 左键旋转 · 中键/右键平移 · 滚轮缩放</span>
               </div>
             </div>
           )}
@@ -302,7 +302,7 @@ export default function App() {
           {/* Subtle viewport controls hint when model loaded */}
           {model && !loading && (
             <div className="viewport-hint">
-              左键旋转 · 右键平移 · 滚轮缩放 · 可直接拖入新文件替换
+              左键旋转 · 中键/右键平移 · 滚轮缩放 · 可直接拖入新文件替换
             </div>
           )}
         </div>
