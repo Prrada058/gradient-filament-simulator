@@ -323,8 +323,7 @@ export function GcodeViewport({ model, settings }: GcodeViewportProps) {
     container.appendChild(renderer.domElement);
 
     const controls = new OrbitControls(camera, renderer.domElement);
-    controls.enableDamping = true;
-    controls.dampingFactor = 0.08;
+    controls.enableDamping = false;
     controls.screenSpacePanning = true;
     controls.mouseButtons = {
       LEFT: THREE.MOUSE.ROTATE,
