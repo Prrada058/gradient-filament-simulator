@@ -1,0 +1,9 @@
+name: gradient-filament-simulator
+
+services:
+  gradient-simulator:
+    build: .
+    container_name: gradient-filament-simulator
+    ports:
+      - "8080:80"
+    restart: unless-stopped

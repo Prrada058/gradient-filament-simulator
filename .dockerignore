@@ -1,0 +1,9 @@
+node_modules
+dist
+.git
+.DS_Store
+*.3mf
+*.gcode
+*.gco
+需求文档.md
+README.md
