@@ -1,4 +1,4 @@
-import type { GradientPreset, GradientSettings, ViewportBgMode } from '../types';
+import type { GradientPreset, GradientSettings } from '../types';
 
 const SETTINGS_KEY = 'gfs_settings_v2';
 const LEGACY_SETTINGS_KEY = 'gfs_settings_v1';
@@ -10,7 +10,6 @@ export const DEFAULT_SETTINGS: GradientSettings = {
   cycleMeters: 10,
   offsetMeters: 0,
   showSupport: false,
-  bgMode: 'bambu',
 };
 
 export const DEFAULT_PRESETS: GradientPreset[] = [
@@ -20,15 +19,9 @@ export const DEFAULT_PRESETS: GradientPreset[] = [
   { id: 'preset-cyan-green', name: '青绿渐变 12m', colorA: '#06b6d4', colorB: '#22c55e', cycleMeters: 12 },
 ];
 
-function parseBgMode(val: unknown): ViewportBgMode {
-  if (val === 'bambu' || val === 'dark' || val === 'light') return val;
-  return DEFAULT_SETTINGS.bgMode;
-}
-
 export function loadSettings(): GradientSettings {
   try {
-    const rawV2 = localStorage.getItem(SETTINGS_KEY);
-    const raw = rawV2 ?? localStorage.getItem(LEGACY_SETTINGS_KEY);
+    const raw = localStorage.getItem(SETTINGS_KEY) ?? localStorage.getItem(LEGACY_SETTINGS_KEY);
     if (!raw) return DEFAULT_SETTINGS;
     const parsed = JSON.parse(raw) as Partial<GradientSettings>;
     const cycleMeters =
@@ -45,8 +38,6 @@ export function loadSettings(): GradientSettings {
       cycleMeters,
       offsetMeters,
       showSupport: typeof parsed.showSupport === 'boolean' ? parsed.showSupport : false,
-      // Upgrade legacy v1 users onto the new Bambu Studio gray default
-      bgMode: rawV2 ? parseBgMode(parsed.bgMode) : DEFAULT_SETTINGS.bgMode,
     };
   } catch {
     return DEFAULT_SETTINGS;

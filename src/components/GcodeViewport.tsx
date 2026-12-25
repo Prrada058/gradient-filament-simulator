@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import type { GradientSettings, ParsedModelResult, ViewportBgMode } from '../types';
+import type { GradientSettings, ParsedModelResult } from '../types';
 import { buildGradientLut } from '../utils/color';
 
 interface GcodeViewportProps {
@@ -71,45 +71,14 @@ const FRAGMENT_SHADER = /* glsl */ `
   }
 `;
 
-interface PlatePalette {
-  plateTop: string;
-  plateEdge: string;
-  minorGrid: string;
-  majorGrid: string;
-  outerBorder: string;
-  shadowColor: string;
-  shadowOpacity: number;
-}
-
-const PLATE_PALETTES: Record<ViewportBgMode, PlatePalette> = {
-  // Bambu Studio classic neutral gray studio + dark charcoal PEI textured build plate
-  bambu: {
-    plateTop: '#434852',
-    plateEdge: '#2c3038',
-    minorGrid: '#555c69',
-    majorGrid: '#6f7888',
-    outerBorder: '#7c8596',
-    shadowColor: '#000000',
-    shadowOpacity: 0.16,
-  },
-  dark: {
-    plateTop: '#2a2f3a',
-    plateEdge: '#1c2028',
-    minorGrid: '#383f4e',
-    majorGrid: '#505a6e',
-    outerBorder: '#5f6a80',
-    shadowColor: '#000000',
-    shadowOpacity: 0.28,
-  },
-  light: {
-    plateTop: '#e3e7ee',
-    plateEdge: '#c7cfdc',
-    minorGrid: '#d2d8e2',
-    majorGrid: '#b4bece',
-    outerBorder: '#9aa7bc',
-    shadowColor: '#0f172a',
-    shadowOpacity: 0.08,
-  },
+const PLATE_PALETTE = {
+  plateTop: '#434852',
+  plateEdge: '#2c3038',
+  minorGrid: '#555c69',
+  majorGrid: '#6f7888',
+  outerBorder: '#7c8596',
+  shadowColor: '#000000',
+  shadowOpacity: 0.16,
 };
 
 function createBufferGeometry(
@@ -131,7 +100,8 @@ function createBufferGeometry(
  * Generates a high-res procedural canvas texture for the Bambu-style PEI build plate
  * with subtle 10mm minor grid, 50mm major grid, and clean border frame.
  */
-function createBuildPlateTexture(sizeMm: number, palette: PlatePalette): THREE.CanvasTexture {
+function createBuildPlateTexture(sizeMm: number): THREE.CanvasTexture {
+  const palette = PLATE_PALETTE;
   const texSize = 1024;
   const canvas = document.createElement('canvas');
   canvas.width = texSize;
@@ -195,13 +165,13 @@ function createBuildPlateTexture(sizeMm: number, palette: PlatePalette): THREE.C
   return tex;
 }
 
-function buildBuildPlateGroup(sizeMm: number, bgMode: ViewportBgMode): THREE.Group {
-  const palette = PLATE_PALETTES[bgMode];
+function buildBuildPlateGroup(sizeMm: number): THREE.Group {
+  const palette = PLATE_PALETTE;
   const group = new THREE.Group();
   const thickness = 2.4;
 
   // Main build plate slab (top surface sits cleanly at y = -0.08 to avoid z-fighting with first layer)
-  const topTex = createBuildPlateTexture(sizeMm, palette);
+  const topTex = createBuildPlateTexture(sizeMm);
   const sideMat = new THREE.MeshBasicMaterial({ color: palette.plateEdge });
   const topMat = new THREE.MeshBasicMaterial({ map: topTex });
   const plateGeom = new THREE.BoxGeometry(sizeMm, thickness, sizeMm);
@@ -283,16 +253,14 @@ export function GcodeViewport({ model, settings }: GcodeViewportProps) {
   const modelGroupRef = useRef<THREE.Group | null>(null);
   const supportMeshRef = useRef<THREE.Mesh | null>(null);
   const plateGroupRef = useRef<THREE.Group | null>(null);
-  const plateSizeRef = useRef<number>(256);
-  const bgModeRef = useRef<ViewportBgMode>(settings.bgMode);
 
-  const rebuildPlate = (scene: THREE.Scene, sizeMm: number, bgMode: ViewportBgMode) => {
+  const rebuildPlate = (scene: THREE.Scene, sizeMm: number) => {
     if (plateGroupRef.current) {
       scene.remove(plateGroupRef.current);
       disposeGroup(plateGroupRef.current);
       plateGroupRef.current = null;
     }
-    const plate = buildBuildPlateGroup(sizeMm, bgMode);
+    const plate = buildBuildPlateGroup(sizeMm);
     scene.add(plate);
     plateGroupRef.current = plate;
   };
@@ -336,8 +304,8 @@ export function GcodeViewport({ model, settings }: GcodeViewportProps) {
     controls.update();
     controlsRef.current = controls;
 
-    // Initial 256×256mm Bambu build plate
-    rebuildPlate(scene, 256, settings.bgMode);
+    // Initial 256×256mm build plate
+    rebuildPlate(scene, 256);
 
     // Gradient 1D LUT texture
     const lutData = buildGradientLut(settings.colorA, settings.colorB, 256);
@@ -418,14 +386,6 @@ export function GcodeViewport({ model, settings }: GcodeViewportProps) {
     }
   }, [settings.showSupport]);
 
-  // Update build plate palette when switching background theme
-  useEffect(() => {
-    bgModeRef.current = settings.bgMode;
-    const scene = sceneRef.current;
-    if (!scene) return;
-    rebuildPlate(scene, plateSizeRef.current, settings.bgMode);
-  }, [settings.bgMode]);
-
   // Load new parsed model geometry & auto-frame camera
   useEffect(() => {
     const scene = sceneRef.current;
@@ -490,8 +450,7 @@ export function GcodeViewport({ model, settings }: GcodeViewportProps) {
     const sizeZ = Math.max(5, bounds.maxZ - bounds.minZ);
     const maxFootprint = Math.max(sizeX, sizeY);
     const plateSize = Math.max(256, Math.ceil((maxFootprint * 1.35) / 50) * 50);
-    plateSizeRef.current = plateSize;
-    rebuildPlate(scene, plateSize, bgModeRef.current);
+    rebuildPlate(scene, plateSize);
 
     // Auto-frame camera nicely at Bambu Studio isometric-like 3/4 angle
     const radius = Math.max(15, 0.5 * Math.hypot(sizeX, sizeY, sizeZ));

@@ -1,12 +1,9 @@
-export type ViewportBgMode = 'bambu' | 'dark' | 'light';
-
 export interface GradientSettings {
   colorA: string;
   colorB: string;
   cycleMeters: number;
   offsetMeters: number;
   showSupport: boolean;
-  bgMode: ViewportBgMode;
 }
 
 export interface GradientPreset {
