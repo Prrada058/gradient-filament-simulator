@@ -1,23 +1,41 @@
-# 渐变耗材 G-code 效果模拟器
+# Gradient Filament G-code Simulator
 
-一款轻量级 3D 打印双色渐变耗材模拟器。直接拖入 Bambu Studio 导出的 `.gcode.3mf` 或标准 `.gcode` 文件，输入两种颜色和循环米数，即可在 3D 视图中实时预览成品的颜色循环分布。
+**English** | [简体中文](./README.zh-CN.md)
 
-## 功能特点
+A lightweight, self-hosted **3D printing gradient filament visualizer & G-code previewer**. Drag and drop a **Bambu Studio `.gcode.3mf`** or standard **`.gcode`** file, enter your filament's two colors and color-transition cycle length (in meters), and preview the real color distribution in 3D before printing.
 
-- **开箱支持 Bambu Studio 文件**：直接拖入 `.gcode.3mf`（自动解压读取内部 `Metadata/plate_*.gcode`，支持多盘切换）及 `.gcode` / `.gco` / `.g` 文件。
-- **真实耗材长度计量**：基于累计挤出长度（E 轴）而非 Z 高度着色，支持 `M83`/`M82`、`G92`、高水位线回抽去重与 `G2`/`G3` 圆弧插值。
-- **双色实时预览**：
-  - 支持**颜色 A / 颜色 B** 选择与一键互换、**循环米数**（A → B → A 为一轮）与**起始颜色偏移**滑块；
-  - 采用 OKLab 感知均匀混色 + GPU 着色器实时刷新，拖动参数零延迟；
-  - 常用配色自动保存在浏览器本地，支持自定义保存/删除配方。
-- **聚焦模型本体**：默认隐藏支撑、裙边与不可见的内部填充（同时严格计入耗材消耗），侧边栏可随时勾选「显示支撑与裙边」。
-- **清爽灰色预览界面**：统一浅灰工作台界面与 3D 灰阶场景，搭配哑光 PEI 网格热床板、六边平顶圆弧挤出截面与跟随视角柔和着色，清晰呈现 FDM 层纹。
-- **底部渐变进度色带条**：直观展示 `0 m → 总耗材长度` 的颜色变化全过程与循环圈数刻度，搭配耗材长度、重量、循环次数和尺寸统计。
-- **纯本地前端解析**：所有文件在浏览器 Web Worker 中本地处理，不上传服务器、不占用服务端硬盘。
+---
 
-## 快速部署（Docker 局域网访问）
+## Why This Tool?
 
-### 方式一：直接拉取预构建镜像（推荐，支持 amd64 / arm64）
+Most slicers (Bambu Studio, OrcaSlicer, PrusaSlicer, Cura) only preview a spool as a single solid color. When printing with **dual-color gradient**, **co-extrusion transition**, or **color-changing PLA/PETG** filaments, it is hard to predict:
+- Whether a small model uses enough filament to complete a color transition at all;
+- Where the color bands will land on the exterior walls (since **infill and supports also consume filament**);
+- How shifting the starting color on the spool changes the final look.
+
+This tool calculates color transitions strictly from **cumulative extruded filament length (E-axis)**—not Z-height—so the 3D preview matches real-world prints.
+
+---
+
+## Features
+
+- **Direct Bambu Studio `.gcode.3mf` & `.gcode` Support**: Drag and drop `.gcode.3mf` packages (automatically extracts `Metadata/plate_*.gcode` with multi-plate switching) as well as standard `.gcode`, `.gco`, and `.g` files from Bambu Studio, OrcaSlicer, PrusaSlicer, and Cura.
+- **Accurate E-Axis Extrusion Tracking**: Handles relative (`M83`) and absolute (`M82`) extrusion, `G92` resets, high-watermark retraction deduplication, and `G2`/`G3` arc interpolation.
+- **Real-Time Dual-Color Gradient Controls**:
+  - Pick **Color A** and **Color B** (with one-click color swap), set **Cycle Length** (`A → B → A` in meters), and scrub the **Start Color Offset** to simulate where your spool begins.
+  - Perceptually uniform **OKLab** color blending rendered via a GPU shader for instant 60 FPS updates with zero geometry rebuilds.
+  - Save and manage favorite filament presets locally in your browser (`localStorage`).
+- **Clean 3D FDM Preview**:
+  - Neutral studio-gray workspace with a matte PEI grid build plate and 6-sided stadium extrusion beads that clearly show 3D printed layer lines.
+  - Hides supports, brims, and internal infill by default for an unobstructed view of outer walls—while **always counting their filament consumption** in color progression. Supports and brims can be toggled on at any time.
+- **Gradient Cycle Progress Bar & Print Stats**: Bottom color ribbon mapping `0 m → total length` with cycle markers (`1 cycle`, `2 cycles`, ...), alongside total filament length, estimated weight, cycle count, layer count, and model dimensions.
+- **100% Local & Privacy-Friendly**: All parsing and rendering run in your browser via Web Workers—no files are ever uploaded to a server.
+
+---
+
+## Quick Start (Docker / LAN Self-Hosting)
+
+### Option 1: Pull Pre-Built Multi-Arch Image (Recommended, `amd64` & `arm64`)
 
 ```bash
 docker run -d \
@@ -27,60 +45,73 @@ docker run -d \
   ghcr.io/prrada058/gradient-filament-simulator:latest
 ```
 
-### 方式二：源码本地构建
-
-要求已安装 Docker 与 Docker Compose：
+### Option 2: Build Locally with Docker Compose
 
 ```bash
+git clone https://github.com/Prrada058/gradient-filament-simulator.git
+cd gradient-filament-simulator
 docker compose up -d --build
 ```
 
-启动后即可通过浏览器访问：
-- 本机：`http://localhost:8080`
-- 局域网其他设备：`http://<宿主机局域网IP>:8080`
+Once started, open in any browser on your local network:
+- Local machine: `http://localhost:8080`
+- Other LAN devices: `http://<host-lan-ip>:8080`
 
-修改映射端口请调整 `-p 8080:80` 或 `docker-compose.yml` 中的 `"8080:80"`。
-
-停止服务：
+To stop:
 
 ```bash
 docker compose down
 ```
 
-## 本地开发
+---
 
-要求 Node.js >= 20：
+## Local Development
+
+Requires Node.js >= 20:
 
 ```bash
 npm install
 npm run dev
 ```
 
-生产构建：
+Build for production:
 
 ```bash
 npm run build
 ```
 
-## 目录结构
+---
+
+## Viewport Controls
+
+- **Left-drag**: Rotate view
+- **Middle-drag / Right-drag**: Pan view
+- **Scroll wheel**: Zoom
+
+---
+
+## Project Structure
 
 ```text
-├── Dockerfile              # 多阶段构建（Node 构建 + Nginx 静态托管）
-├── docker-compose.yml      # 局域网一键启动配置
-├── nginx.conf              # Nginx 静态托管与 gzip 配置
-├── 需求文档.md              # 技术调研与需求设计文档
+├── Dockerfile              # Multi-stage build (Node native build + Nginx static host)
+├── docker-compose.yml      # One-command LAN deployment
+├── nginx.conf              # Static hosting & gzip config
 └── src/
-    ├── App.tsx             # 主布局、拖拽上传、Worker 调度与背景切换
-    ├── types.ts            # 类型定义
+    ├── App.tsx             # Main layout, drag-and-drop, Web Worker coordination
+    ├── types.ts            # Shared TypeScript interfaces
     ├── components/
-    │   ├── ControlPanel.tsx   # 左侧参数面板、常用配方与切片统计
-    │   ├── GcodeViewport.tsx  # Three.js 3D 预览与渐变着色器
-    │   └── GradientBar.tsx    # 底部渐变循环色带条
+    │   ├── ControlPanel.tsx   # Dual-color controls, local presets & print stats
+    │   ├── GcodeViewport.tsx  # Three.js viewport, PEI build plate & gradient shader
+    │   └── GradientBar.tsx    # Bottom 0m -> total length gradient cycle ribbon
     ├── utils/
-    │   ├── gcodeParser.ts     # G-code 解析器（E 轴追踪、圆弧插值、特征分离）
-    │   ├── geometryBuilder.ts # 3D 实体挤出网格构建器
-    │   ├── color.ts           # OKLab 双色渐变 LUT 计算
-    │   └── storage.ts         # 浏览器本地配置与配方持久化
+    │   ├── gcodeParser.ts     # G-code parser (E-axis tracking, G2/G3 arcs, features)
+    │   ├── geometryBuilder.ts # 6-sided extruded bead BufferGeometry builder
+    │   ├── color.ts           # OKLab dual-color gradient LUT generator
+    │   └── storage.ts         # Browser localStorage settings & presets
     └── workers/
-        └── parseWorker.ts     # 后台解压 .3mf 与解析 G-code 的 Web Worker
+        └── parseWorker.ts     # Web Worker for .gcode.3mf unzipping & G-code parsing
 ```
+
+## License
+
+[MIT](./LICENSE)
