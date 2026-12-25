@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import type { GradientSettings, ParsedModelResult } from '../types';
+import type { GradientSettings, ParsedModelResult, ViewportBgMode } from '../types';
 import { buildGradientLut } from '../utils/color';
 
 interface GcodeViewportProps {
@@ -13,14 +13,23 @@ const VERTEX_SHADER = /* glsl */ `
   attribute float aCumulativeE;
   varying float vCumulativeE;
   varying vec3 vWorldNormal;
+  varying vec3 vViewNormal;
+  varying vec3 vViewDir;
 
   void main() {
     vCumulativeE = aCumulativeE;
     vWorldNormal = normalize(mat3(modelMatrix) * normal);
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+    vViewNormal = normalize(normalMatrix * normal);
+    vViewDir = normalize(-mvPos.xyz);
+    gl_Position = projectionMatrix * mvPos;
   }
 `;
 
+// Bambu Studio-inspired view-space studio shading:
+// - Camera-attached key + fill light so every orbited side stays clearly lit
+// - Subtle bead-groove darkening on the underside of each 0.2mm layer for crisp FDM texture
+// - Gentle satin plastic sheen that preserves true dual-color gradient hues
 const FRAGMENT_SHADER = /* glsl */ `
   uniform sampler2D uGradientLut;
   uniform float uCycleMeters;
@@ -28,21 +37,80 @@ const FRAGMENT_SHADER = /* glsl */ `
 
   varying float vCumulativeE;
   varying vec3 vWorldNormal;
+  varying vec3 vViewNormal;
+  varying vec3 vViewDir;
 
   void main() {
     float safeCycle = max(0.05, uCycleMeters);
     float u = fract((vCumulativeE + uOffsetMeters) / safeCycle);
     vec3 baseColor = texture2D(uGradientLut, vec2(u, 0.5)).rgb;
 
-    // Minimal fixed soft contour shading so 3D form is legible without specular/PBR complexity
-    vec3 n = normalize(vWorldNormal);
-    vec3 keyDir = normalize(vec3(0.45, 0.82, 0.55));
-    float halfLambert = dot(n, keyDir) * 0.5 + 0.5;
-    float shade = 0.72 + 0.28 * halfLambert;
+    vec3 n = normalize(vViewNormal);
+    vec3 v = normalize(vViewDir);
+    vec3 wn = normalize(vWorldNormal);
 
-    gl_FragColor = vec4(baseColor * shade, 1.0);
+    // Camera-space studio key (upper-left-front) + soft side fill
+    vec3 keyDir = normalize(vec3(-0.36, 0.72, 0.59));
+    vec3 fillDir = normalize(vec3(0.58, 0.22, 0.42));
+
+    float ndlKey = max(dot(n, keyDir), 0.0);
+    float ndlFill = max(dot(n, fillDir), 0.0);
+
+    // Layer-groove depth from world-space vertical normal
+    float hemi = wn.y * 0.5 + 0.5;
+    float grooveAO = mix(0.82, 1.03, hemi);
+
+    // Soft satin PLA highlight (Bambu Studio style, subtle & never washes out color)
+    vec3 halfVec = normalize(keyDir + v);
+    float spec = pow(max(dot(n, halfVec), 0.0), 30.0) * 0.13;
+
+    float diffuse = 0.52 + 0.36 * ndlKey + 0.12 * ndlFill;
+    vec3 finalColor = baseColor * diffuse * grooveAO + vec3(spec);
+
+    gl_FragColor = vec4(clamp(finalColor, 0.0, 1.0), 1.0);
   }
 `;
+
+interface PlatePalette {
+  plateTop: string;
+  plateEdge: string;
+  minorGrid: string;
+  majorGrid: string;
+  outerBorder: string;
+  shadowColor: string;
+  shadowOpacity: number;
+}
+
+const PLATE_PALETTES: Record<ViewportBgMode, PlatePalette> = {
+  // Bambu Studio classic neutral gray studio + dark charcoal PEI textured build plate
+  bambu: {
+    plateTop: '#434852',
+    plateEdge: '#2c3038',
+    minorGrid: '#555c69',
+    majorGrid: '#6f7888',
+    outerBorder: '#7c8596',
+    shadowColor: '#000000',
+    shadowOpacity: 0.16,
+  },
+  dark: {
+    plateTop: '#2a2f3a',
+    plateEdge: '#1c2028',
+    minorGrid: '#383f4e',
+    majorGrid: '#505a6e',
+    outerBorder: '#5f6a80',
+    shadowColor: '#000000',
+    shadowOpacity: 0.28,
+  },
+  light: {
+    plateTop: '#e3e7ee',
+    plateEdge: '#c7cfdc',
+    minorGrid: '#d2d8e2',
+    majorGrid: '#b4bece',
+    outerBorder: '#9aa7bc',
+    shadowColor: '#0f172a',
+    shadowOpacity: 0.08,
+  },
+};
 
 function createBufferGeometry(
   positions: Float32Array,
@@ -59,6 +127,151 @@ function createBufferGeometry(
   return geom;
 }
 
+/**
+ * Generates a high-res procedural canvas texture for the Bambu-style PEI build plate
+ * with subtle 10mm minor grid, 50mm major grid, and clean border frame.
+ */
+function createBuildPlateTexture(sizeMm: number, palette: PlatePalette): THREE.CanvasTexture {
+  const texSize = 1024;
+  const canvas = document.createElement('canvas');
+  canvas.width = texSize;
+  canvas.height = texSize;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = palette.plateTop;
+  ctx.fillRect(0, 0, texSize, texSize);
+
+  const pxPerMm = texSize / sizeMm;
+  const stepMinor = 10;
+  const stepMajor = 50;
+
+  // Minor 10mm grid
+  ctx.strokeStyle = palette.minorGrid;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let mm = stepMinor; mm < sizeMm; mm += stepMinor) {
+    if (mm % stepMajor === 0) continue;
+    const p = Math.round(mm * pxPerMm) + 0.5;
+    ctx.moveTo(p, 0);
+    ctx.lineTo(p, texSize);
+    ctx.moveTo(0, p);
+    ctx.lineTo(texSize, p);
+  }
+  ctx.stroke();
+
+  // Major 50mm grid
+  ctx.strokeStyle = palette.majorGrid;
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  for (let mm = stepMajor; mm < sizeMm; mm += stepMajor) {
+    const p = Math.round(mm * pxPerMm) + 0.5;
+    ctx.moveTo(p, 0);
+    ctx.lineTo(p, texSize);
+    ctx.moveTo(0, p);
+    ctx.lineTo(texSize, p);
+  }
+  ctx.stroke();
+
+  // Subtle center crosshair
+  ctx.strokeStyle = palette.outerBorder;
+  ctx.lineWidth = 1.5;
+  const mid = texSize * 0.5;
+  ctx.beginPath();
+  ctx.moveTo(mid - 14, mid);
+  ctx.lineTo(mid + 14, mid);
+  ctx.moveTo(mid, mid - 14);
+  ctx.lineTo(mid, mid + 14);
+  ctx.stroke();
+
+  // Outer perimeter frame
+  ctx.strokeStyle = palette.outerBorder;
+  ctx.lineWidth = 4;
+  ctx.strokeRect(2, 2, texSize - 4, texSize - 4);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function buildBuildPlateGroup(sizeMm: number, bgMode: ViewportBgMode): THREE.Group {
+  const palette = PLATE_PALETTES[bgMode];
+  const group = new THREE.Group();
+  const thickness = 2.4;
+
+  // Main build plate slab (top surface sits cleanly at y = -0.08 to avoid z-fighting with first layer)
+  const topTex = createBuildPlateTexture(sizeMm, palette);
+  const sideMat = new THREE.MeshBasicMaterial({ color: palette.plateEdge });
+  const topMat = new THREE.MeshBasicMaterial({ map: topTex });
+  const plateGeom = new THREE.BoxGeometry(sizeMm, thickness, sizeMm);
+  const plateMesh = new THREE.Mesh(plateGeom, [
+    sideMat,
+    sideMat,
+    topMat,
+    sideMat,
+    sideMat,
+    sideMat,
+  ]);
+  plateMesh.position.set(0, -thickness * 0.5 - 0.08, 0);
+  group.add(plateMesh);
+
+  // Bambu-style front pull tab centered at the front (+Z) edge
+  const tabW = Math.min(54, sizeMm * 0.22);
+  const tabD = 12;
+  const tabGeom = new THREE.BoxGeometry(tabW, thickness * 0.85, tabD);
+  const tabMesh = new THREE.Mesh(tabGeom, sideMat);
+  tabMesh.position.set(0, -thickness * 0.5 - 0.15, sizeMm * 0.5 + tabD * 0.5 - 0.5);
+  group.add(tabMesh);
+
+  // Subtle drop shadow plane underneath plate
+  const shadowGeom = new THREE.PlaneGeometry(sizeMm * 1.06, sizeMm * 1.06);
+  const shadowMat = new THREE.MeshBasicMaterial({
+    color: palette.shadowColor,
+    transparent: true,
+    opacity: palette.shadowOpacity,
+    depthWrite: false,
+  });
+  const shadowMesh = new THREE.Mesh(shadowGeom, shadowMat);
+  shadowMesh.rotation.x = -Math.PI / 2;
+  shadowMesh.position.set(0, -thickness - 0.25, 0);
+  group.add(shadowMesh);
+
+  // Subtle Bambu-style XYZ origin triad at front-left corner of plate
+  const axisLen = Math.min(28, sizeMm * 0.12);
+  const originX = -sizeMm * 0.5 + 2;
+  const originZ = sizeMm * 0.5 - 2;
+  const originY = 0.25;
+
+  const makeAxis = (to: [number, number, number], color: string) => {
+    const g = new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(originX, originY, originZ),
+      new THREE.Vector3(originX + to[0], originY + to[1], originZ + to[2]),
+    ]);
+    return new THREE.Line(g, new THREE.LineBasicMaterial({ color }));
+  };
+  group.add(makeAxis([axisLen, 0, 0], '#e05252')); // +X (red)
+  group.add(makeAxis([0, 0, -axisLen], '#4caf50')); // +Y in G-code = -Z in Three (green)
+  group.add(makeAxis([0, axisLen, 0], '#3b82f6')); // +Z up (blue)
+
+  return group;
+}
+
+function disposeGroup(group: THREE.Group) {
+  group.traverse((obj) => {
+    if (obj instanceof THREE.Mesh || obj instanceof THREE.Line) {
+      obj.geometry.dispose();
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const m of mats) {
+        if ('map' in m && m.map instanceof THREE.Texture) {
+          m.map.dispose();
+        }
+        m.dispose();
+      }
+    }
+  });
+}
+
 export function GcodeViewport({ model, settings }: GcodeViewportProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
 
@@ -69,38 +282,41 @@ export function GcodeViewport({ model, settings }: GcodeViewportProps) {
   const lutTextureRef = useRef<THREE.DataTexture | null>(null);
   const modelGroupRef = useRef<THREE.Group | null>(null);
   const supportMeshRef = useRef<THREE.Mesh | null>(null);
-  const gridRef = useRef<THREE.GridHelper | null>(null);
-  const gridSizeRef = useRef<number>(256);
-  const bgModeRef = useRef<'dark' | 'light'>(settings.bgMode);
+  const plateGroupRef = useRef<THREE.Group | null>(null);
+  const plateSizeRef = useRef<number>(256);
+  const bgModeRef = useRef<ViewportBgMode>(settings.bgMode);
 
-  const rebuildGrid = (scene: THREE.Scene, size: number, bgMode: 'dark' | 'light') => {
-    if (gridRef.current) {
-      scene.remove(gridRef.current);
-      gridRef.current.dispose();
+  const rebuildPlate = (scene: THREE.Scene, sizeMm: number, bgMode: ViewportBgMode) => {
+    if (plateGroupRef.current) {
+      scene.remove(plateGroupRef.current);
+      disposeGroup(plateGroupRef.current);
+      plateGroupRef.current = null;
     }
-    const centerColor = bgMode === 'light' ? '#cbd5e1' : '#363d4f';
-    const lineColor = bgMode === 'light' ? '#e2e8f0' : '#222733';
-    const nextGrid = new THREE.GridHelper(size, Math.min(32, Math.max(8, Math.round(size / 16))), centerColor, lineColor);
-    scene.add(nextGrid);
-    gridRef.current = nextGrid;
+    const plate = buildBuildPlateGroup(sizeMm, bgMode);
+    scene.add(plate);
+    plateGroupRef.current = plate;
   };
 
-  // Initialize Three.js scene once
+  // Initialize Three.js scene once (transparent renderer so CSS studio gradient backdrop shines cleanly)
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(settings.bgMode === 'light' ? '#f4f6fa' : '#14171f');
     sceneRef.current = scene;
 
     const width = Math.max(1, container.clientWidth);
     const height = Math.max(1, container.clientHeight);
-    const camera = new THREE.PerspectiveCamera(45, width / height, 0.5, 4000);
-    camera.position.set(160, 130, 180);
+    const camera = new THREE.PerspectiveCamera(42, width / height, 0.5, 4000);
+    camera.position.set(170, 145, 200);
     cameraRef.current = camera;
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    const renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      alpha: true,
+      powerPreference: 'high-performance',
+    });
+    renderer.setClearColor(0x000000, 0);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(width, height);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -109,14 +325,14 @@ export function GcodeViewport({ model, settings }: GcodeViewportProps) {
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.08;
-    controls.maxDistance = 2000;
+    controls.maxDistance = 2200;
     controls.minDistance = 8;
-    controls.target.set(0, 25, 0);
+    controls.target.set(0, 22, 0);
     controls.update();
     controlsRef.current = controls;
 
-    // Initial reference grid (256mm Bambu bed)
-    rebuildGrid(scene, 256, settings.bgMode);
+    // Initial 256×256mm Bambu build plate
+    rebuildPlate(scene, 256, settings.bgMode);
 
     // Gradient 1D LUT texture
     const lutData = buildGradientLut(settings.colorA, settings.colorB, 256);
@@ -163,6 +379,9 @@ export function GcodeViewport({ model, settings }: GcodeViewportProps) {
     return () => {
       cancelAnimationFrame(rafId);
       resizeObserver.disconnect();
+      if (plateGroupRef.current) {
+        disposeGroup(plateGroupRef.current);
+      }
       controls.dispose();
       material.dispose();
       lutTex.dispose();
@@ -194,13 +413,12 @@ export function GcodeViewport({ model, settings }: GcodeViewportProps) {
     }
   }, [settings.showSupport]);
 
-  // Switch 3D viewport dark/light background & grid colors live
+  // Update build plate palette when switching background theme
   useEffect(() => {
     bgModeRef.current = settings.bgMode;
     const scene = sceneRef.current;
     if (!scene) return;
-    scene.background = new THREE.Color(settings.bgMode === 'light' ? '#f4f6fa' : '#14171f');
-    rebuildGrid(scene, gridSizeRef.current, settings.bgMode);
+    rebuildPlate(scene, plateSizeRef.current, settings.bgMode);
   }, [settings.bgMode]);
 
   // Load new parsed model geometry & auto-frame camera
@@ -229,7 +447,6 @@ export function GcodeViewport({ model, settings }: GcodeViewportProps) {
     const { bounds } = model.stats;
 
     // Center model horizontally at X=0, Z=0 and rest bottom at Y=0
-    // Recall G-code (X, Y, Z) -> Three.js (X, Z, -Y)
     const centerX = (bounds.minX + bounds.maxX) * 0.5;
     const centerY = (bounds.minY + bounds.maxY) * 0.5;
     const minZ = bounds.minZ;
@@ -262,22 +479,22 @@ export function GcodeViewport({ model, settings }: GcodeViewportProps) {
     scene.add(group);
     modelGroupRef.current = group;
 
-    // Fit reference grid size
+    // Fit build plate size (default Bambu 256mm, expand cleanly for larger plates like 300/350mm)
     const sizeX = Math.max(10, bounds.maxX - bounds.minX);
     const sizeY = Math.max(10, bounds.maxY - bounds.minY);
     const sizeZ = Math.max(5, bounds.maxZ - bounds.minZ);
     const maxFootprint = Math.max(sizeX, sizeY);
-    const gridSize = Math.max(180, Math.ceil((maxFootprint * 1.6) / 32) * 32);
-    gridSizeRef.current = gridSize;
-    rebuildGrid(scene, gridSize, bgModeRef.current);
+    const plateSize = Math.max(256, Math.ceil((maxFootprint * 1.35) / 50) * 50);
+    plateSizeRef.current = plateSize;
+    rebuildPlate(scene, plateSize, bgModeRef.current);
 
-    // Auto-frame camera nicely
+    // Auto-frame camera nicely at Bambu Studio isometric-like 3/4 angle
     const radius = Math.max(15, 0.5 * Math.hypot(sizeX, sizeY, sizeZ));
-    const dist = radius / Math.sin((camera.fov * Math.PI) / 360) * 1.15;
-    controls.target.set(0, sizeZ * 0.45, 0);
-    camera.position.set(dist * 0.68, sizeZ * 0.45 + dist * 0.48, dist * 0.78);
+    const dist = (radius / Math.sin((camera.fov * Math.PI) / 360)) * 1.15;
+    controls.target.set(0, sizeZ * 0.44, 0);
+    camera.position.set(dist * 0.66, sizeZ * 0.44 + dist * 0.5, dist * 0.78);
     camera.near = Math.max(0.1, radius * 0.005);
-    camera.far = Math.max(2000, dist * 12);
+    camera.far = Math.max(2400, dist * 12);
     camera.updateProjectionMatrix();
     controls.update();
   }, [model]);

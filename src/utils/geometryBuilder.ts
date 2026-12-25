@@ -1,7 +1,18 @@
 import type { MeshBufferData } from '../types';
 
+// 6-sided flat-top rounded stadium/capsule profile (similar to Bambu Studio / OrcaSlicer)
+// Clockwise around the ring when looking along +T:
+// 0: Top-Right, 1: Mid-Right, 2: Bot-Right, 3: Bot-Left, 4: Mid-Left, 5: Top-Left
+const RING_VERTS = 6;
+const SEG_INDICES = RING_VERTS * 6; // 6 quads * 2 tris * 3 indices = 36
+
+const PROFILE_R = [0.64, 1.0, 0.64, -0.64, -1.0, -0.64];
+const PROFILE_U = [1.0, 0.0, -1.0, -1.0, 0.0, 1.0];
+const NORMAL_R = [0.34, 1.0, 0.34, -0.34, -1.0, -0.34];
+const NORMAL_U = [0.94, 0.0, -0.94, -0.94, 0.0, 0.94];
+
 /**
- * Compact 4-sided diamond/oval tube builder using flat growable typed arrays.
+ * Compact 6-sided Bambu-style stadium tube builder using flat growable typed arrays.
  * Converts G-code coordinates (X, Y, Z-up) into Three.js right-handed space (X, Z-up, -Y).
  * Shares cross-section rings along smooth polylines for high performance on 500k+ line files.
  */
@@ -24,7 +35,7 @@ export class ExtrusionMeshBuilder {
   private prevDirY = 0;
   private prevRingStart = 0;
 
-  constructor(initialVertices = 16384, initialIndices = 49152) {
+  constructor(initialVertices = 24576, initialIndices = 98304) {
     this.positions = new Float32Array(initialVertices * 3);
     this.normals = new Float32Array(initialVertices * 3);
     this.cumulativeE = new Float32Array(initialVertices);
@@ -75,7 +86,7 @@ export class ExtrusionMeshBuilder {
     hh: number,
     eMeters: number
   ): number {
-    this.ensureVertexCapacity(4);
+    this.ensureVertexCapacity(RING_VERTS);
     const base = this.vertexCount;
     const p = this.positions;
     const n = this.normals;
@@ -89,47 +100,24 @@ export class ExtrusionMeshBuilder {
     const rx = ty;
     const rz = tx;
 
-    // v0: Top
     let o = base * 3;
-    p[o] = px;
-    p[o + 1] = py + hh;
-    p[o + 2] = pz;
-    n[o] = 0;
-    n[o + 1] = 1;
-    n[o + 2] = 0;
-    ce[base] = eMeters;
+    for (let i = 0; i < RING_VERTS; i++) {
+      const pr = PROFILE_R[i] * hw;
+      const pu = PROFILE_U[i] * hh;
+      p[o] = px + rx * pr;
+      p[o + 1] = py + pu;
+      p[o + 2] = pz + rz * pr;
 
-    // v1: Right
-    o += 3;
-    p[o] = px + rx * hw;
-    p[o + 1] = py;
-    p[o + 2] = pz + rz * hw;
-    n[o] = rx;
-    n[o + 1] = 0;
-    n[o + 2] = rz;
-    ce[base + 1] = eMeters;
+      const nr = NORMAL_R[i];
+      n[o] = rx * nr;
+      n[o + 1] = NORMAL_U[i];
+      n[o + 2] = rz * nr;
 
-    // v2: Bottom
-    o += 3;
-    p[o] = px;
-    p[o + 1] = py - hh;
-    p[o + 2] = pz;
-    n[o] = 0;
-    n[o + 1] = -1;
-    n[o + 2] = 0;
-    ce[base + 2] = eMeters;
+      ce[base + i] = eMeters;
+      o += 3;
+    }
 
-    // v3: Left
-    o += 3;
-    p[o] = px - rx * hw;
-    p[o + 1] = py;
-    p[o + 2] = pz - rz * hw;
-    n[o] = -rx;
-    n[o + 1] = 0;
-    n[o + 2] = -rz;
-    ce[base + 3] = eMeters;
-
-    this.vertexCount += 4;
+    this.vertexCount += RING_VERTS;
     return base;
   }
 
@@ -152,9 +140,9 @@ export class ExtrusionMeshBuilder {
 
     const tx = dx / len;
     const ty = dy / len;
-    // Slightly oversized cross-section to seal layer gaps visually
-    const hw = lineWidth * 0.54;
-    const hh = layerHeight * 0.56;
+    // Slightly oversized height to visually seal stacked layers while preserving crisp bead grooves
+    const hw = lineWidth * 0.51;
+    const hh = layerHeight * 0.53;
 
     let startRing: number;
     const connected =
@@ -162,7 +150,7 @@ export class ExtrusionMeshBuilder {
       Math.abs(x0 - this.prevEndX) < 0.02 &&
       Math.abs(y0 - this.prevEndY) < 0.02 &&
       Math.abs(z0 - this.prevEndZ) < 0.02 &&
-      tx * this.prevDirX + ty * this.prevDirY > 0.5;
+      tx * this.prevDirX + ty * this.prevDirY > 0.55;
 
     if (connected) {
       startRing = this.prevRingStart;
@@ -172,11 +160,11 @@ export class ExtrusionMeshBuilder {
 
     const endRing = this.emitRing(x1, y1, z1, tx, ty, hw, hh, e1Meters);
 
-    this.ensureIndexCapacity(24);
+    this.ensureIndexCapacity(SEG_INDICES);
     const idx = this.indices;
     let k = this.indexCount;
-    for (let i = 0; i < 4; i++) {
-      const j = (i + 1) & 3;
+    for (let i = 0; i < RING_VERTS; i++) {
+      const j = i === RING_VERTS - 1 ? 0 : i + 1;
       const a0 = startRing + i;
       const a1 = startRing + j;
       const b0 = endRing + i;

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Moon, Sun, UploadCloud } from 'lucide-react';
+import { UploadCloud } from 'lucide-react';
 import type {
   GradientPreset,
   GradientSettings,
   ParsedModelResult,
+  ViewportBgMode,
   WorkerResponse,
 } from './types';
 import {
@@ -227,24 +228,27 @@ export default function App() {
       />
 
       <main className="workspace-main">
-        <div
-          className={`viewport-wrapper ${settings.bgMode === 'light' ? 'viewport-light' : ''}`}
-        >
+        <div className={`viewport-wrapper viewport-${settings.bgMode}`}>
           <GcodeViewport model={model} settings={settings} />
 
-          <button
-            type="button"
-            className="bg-toggle-btn"
-            onClick={() =>
-              handleChangeSettings({
-                bgMode: settings.bgMode === 'dark' ? 'light' : 'dark',
-              })
-            }
-            title="切换 3D 预览黑白背景"
-          >
-            {settings.bgMode === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
-            <span>{settings.bgMode === 'dark' ? '白色背景' : '黑色背景'}</span>
-          </button>
+          <div className="bg-mode-switcher" role="group" aria-label="切换场景背景">
+            {(
+              [
+                { id: 'bambu', label: '拓竹灰' },
+                { id: 'dark', label: '深色' },
+                { id: 'light', label: '白色' },
+              ] as { id: ViewportBgMode; label: string }[]
+            ).map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className={`bg-mode-btn ${settings.bgMode === item.id ? 'active' : ''}`}
+                onClick={() => handleChangeSettings({ bgMode: item.id })}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
 
           {/* Empty state */}
           {!model && !loading && (

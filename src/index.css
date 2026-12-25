@@ -504,7 +504,15 @@ input[type='range'] {
   flex: 1;
   min-height: 0;
   position: relative;
-  background: #14171f;
+  background: linear-gradient(180deg, #bcc3cd 0%, #d4d9e0 55%, #dfe3e9 100%);
+}
+
+.viewport-wrapper.viewport-bambu {
+  background: linear-gradient(180deg, #bcc3cd 0%, #d4d9e0 55%, #dfe3e9 100%);
+}
+
+.viewport-wrapper.viewport-dark {
+  background: linear-gradient(180deg, #1b1f27 0%, #242934 60%, #2c313d 100%);
 }
 
 .viewport-wrapper.viewport-light {
@@ -516,40 +524,59 @@ input[type='range'] {
   height: 100%;
 }
 
-.bg-toggle-btn {
+.bg-mode-switcher {
   position: absolute;
   top: 12px;
   left: 14px;
   z-index: 6;
   display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 11px;
-  border-radius: 7px;
+  padding: 3px;
+  gap: 2px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.78);
+  border: 1px solid rgba(15, 23, 42, 0.14);
+  backdrop-filter: blur(6px);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+}
+
+.bg-mode-btn {
+  padding: 4px 10px;
+  border-radius: 5px;
+  border: none;
+  background: transparent;
+  color: #475569;
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
-  background: rgba(23, 27, 36, 0.84);
-  color: var(--text-primary);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  transition: background 0.15s ease, border-color 0.15s ease;
+  transition: background 0.15s ease, color 0.15s ease;
 }
 
-.bg-toggle-btn:hover {
-  background: rgba(36, 43, 58, 0.94);
-  border-color: rgba(255, 255, 255, 0.28);
+.bg-mode-btn:hover {
+  color: #0f172a;
 }
 
-.viewport-light .bg-toggle-btn {
-  background: rgba(255, 255, 255, 0.9);
-  color: #1e293b;
-  border-color: #cbd5e1;
-  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.08);
+.bg-mode-btn.active {
+  background: #2b313d;
+  color: #ffffff;
 }
 
-.viewport-light .bg-toggle-btn:hover {
-  background: #ffffff;
-  border-color: #94a3b8;
+.viewport-dark .bg-mode-switcher {
+  background: rgba(20, 24, 33, 0.82);
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow: none;
+}
+
+.viewport-dark .bg-mode-btn {
+  color: #98a3b8;
+}
+
+.viewport-dark .bg-mode-btn:hover {
+  color: #edf1f8;
+}
+
+.viewport-dark .bg-mode-btn.active {
+  background: #3b82f6;
+  color: #ffffff;
 }
 
 .viewport-hint {
@@ -557,30 +584,35 @@ input[type='range'] {
   top: 12px;
   right: 14px;
   font-size: 11.5px;
-  color: var(--text-secondary);
-  background: rgba(15, 18, 24, 0.72);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: #334155;
+  background: rgba(255, 255, 255, 0.76);
+  border: 1px solid rgba(15, 23, 42, 0.12);
   padding: 5px 10px;
   border-radius: 6px;
   pointer-events: none;
+  backdrop-filter: blur(4px);
 }
 
-.viewport-light .viewport-hint {
-  color: #475569;
-  background: rgba(255, 255, 255, 0.86);
-  border-color: #cbd5e1;
+.viewport-dark .viewport-hint {
+  color: var(--text-secondary);
+  background: rgba(15, 18, 24, 0.72);
+  border-color: rgba(255, 255, 255, 0.08);
 }
 
+.viewport-bambu .empty-card,
 .viewport-light .empty-card {
-  background: rgba(255, 255, 255, 0.92);
+  background: rgba(255, 255, 255, 0.88);
   border-color: #94a3b8;
   color: #0f172a;
+  box-shadow: 0 8px 28px rgba(15, 23, 42, 0.1);
 }
 
+.viewport-bambu .empty-card p,
 .viewport-light .empty-card p {
   color: #475569;
 }
 
+.viewport-bambu .empty-hint,
 .viewport-light .empty-hint {
   color: #64748b;
 }
